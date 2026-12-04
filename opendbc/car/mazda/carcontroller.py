@@ -91,7 +91,7 @@ class CarController(CarControllerBase):
   def update_longitudinal(self, CC, CS, steer_required):
     can_sends = []
     bus_healthy = CS.main_bus_age < RADAR_STOCK_FRESH and CS.out.canValid
-    diagnostic = CS.radar.update(self.frame, parked=CS.out.standstill, stock_engaged=CS.cruise_engaged,
+    diagnostic = CS.radar.update(self.frame, stock_engaged=CS.cruise_engaged,
                                  camera_ready=CS.camera_settled_frames >= CAMERA_SETTLE_FRAMES,
                                  bus_healthy=bus_healthy, radar_age=CS.radar_age, response=CS.radar_response)
     if diagnostic is not None:

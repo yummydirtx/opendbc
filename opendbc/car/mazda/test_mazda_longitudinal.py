@@ -46,32 +46,32 @@ class TestMazdaLongitudinal(unittest.TestCase):
       self.assertFalse(params.openpilotLongitudinalControl)
       self.assertEqual(params.alphaLongitudinalAvailable, car == CAR.MAZDA_CX5_2022)
 
-  def test_radar_takeover_requires_settled_camera_parked_and_ack(self):
-    for conditions in ({"booting": True}, {"engaged": True}, {"speed": 10}, {"engine": False}):
+  def test_moving_radar_takeover_requires_settled_camera_and_ack(self):
+    for conditions in ({"engine": False}, {"booting": True}, {"stock": False}, {"engaged": True}):
       for _ in range(105):
-        state, sends = self.step(**conditions)
+        state, sends = self.step(speed=10, **conditions)
         self.assertFalse(state.cruiseState.enabled)
         self.assertFalse({0x764, 0x21b, 0x361} & {msg[0] for msg in sends})
 
-    _, sends = self.step()
+    _, sends = self.step(speed=10)
     program = radar_session_request(uds.SESSION_TYPE.PROGRAMMING)
     self.assertTrue(program in sends, sends)
     retries = 0
     for _ in range(60):
-      state, sends = self.step(stock=False, armed=True)
+      state, sends = self.step(speed=10, stock=False, armed=True)
       self.assertFalse(state.cruiseState.available)
       self.assertFalse({0x21b, 0x361} & {msg[0] for msg in sends})
       retries += program in sends
     self.assertEqual(retries, 1)
 
-    self.step(stock=False, armed=True, response=bytes.fromhex("065002003201f400"))
+    self.step(speed=10, stock=False, armed=True, response=bytes.fromhex("065002003201f400"))
     for _ in range(3):
-      state, sends = self.step(stock=False, armed=True)
+      state, sends = self.step(speed=10, stock=False, armed=True)
     self.assertTrue(state.cruiseState.available)
     self.assertEqual({bus for addr, _, bus in sends if addr == 0x21b}, {0, 2})
-    self.assertFalse(state.cruiseState.standstill)
+    self.assertFalse(state.standstill)
 
-    state, sends = self.step(engaged=True)
+    state, sends = self.step(speed=10, engaged=True)
     self.assertTrue(state.accFaulted)
     self.assertFalse(state.cruiseState.enabled)
     self.assertFalse({0x21b, 0x361} & {msg[0] for msg in sends})
@@ -81,7 +81,9 @@ class TestMazdaLongitudinal(unittest.TestCase):
       self.step()
     self.step(stock=False, armed=True, response=bytes.fromhex("065002003201f400"))
     for _ in range(30):
-      self.step(stock=False, armed=True)
+      state, _ = self.step(stock=False, armed=True)
+    self.assertTrue(state.standstill)
+    self.assertFalse(state.cruiseState.standstill)
 
     self.control.enabled = True
     self.control.longActive = True
@@ -112,7 +114,7 @@ class TestMazdaLongitudinal(unittest.TestCase):
     for _ in range(100):
       self.step()
     ack = bytes.fromhex("065002003201f400")
-    _, sends = self.step(speed=3, stock=False, response=ack)
+    _, sends = self.step(speed=3, stock=False, engaged=True, response=ack)
     restore = radar_session_request(uds.SESSION_TYPE.DEFAULT)
     self.assertTrue(restore in sends, sends)
 
