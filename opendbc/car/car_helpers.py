@@ -7,6 +7,7 @@ from opendbc.car.carlog import carlog
 from opendbc.car.structs import CarParams, CarParamsT
 from opendbc.car.fingerprints import eliminate_incompatible_cars, all_legacy_fingerprint_cars
 from opendbc.car.fw_versions import ObdCallback, get_fw_versions_ordered, get_present_ecus, match_fw_to_car
+from opendbc.car.mazda.values import CAR as MAZDA
 from opendbc.car.mock.values import CAR as MOCK
 from opendbc.car.values import BRANDS
 from opendbc.car.vin import get_vin, is_valid_vin, VIN_UNKNOWN
@@ -139,6 +140,14 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
 
   if fixed_fingerprint:
     car_fingerprint = fixed_fingerprint
+    source = CarParams.FingerprintSource.fixed
+
+  # Mazda test branch only. Use the KF CX-5 VIN if a swapped ECU prevents a model match.
+  mazda_platforms = set(MAZDA)
+  mazda_fw_match = bool(fw_candidates) and fw_candidates.issubset(mazda_platforms)
+  cx5_vin = vin.startswith(("JM0KF", "JM3KF", "JMZKF"))
+  if car_fingerprint in mazda_platforms or (car_fingerprint is None and (mazda_fw_match or cx5_vin)):
+    car_fingerprint = MAZDA.MAZDA_CX5_2022
     source = CarParams.FingerprintSource.fixed
 
   carlog.error({"event": "fingerprinted", "car_fingerprint": str(car_fingerprint), "source": source, "fuzzy": not exact_match,
