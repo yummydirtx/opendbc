@@ -6,7 +6,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.mazda.carcontroller import CarController
 from opendbc.car.mazda.carstate import CarState
 from opendbc.car.mazda.radar_interface import RadarInterface
-from opendbc.car.mazda.values import DBC, G46L_RADAR_FW, KSD5_EPS_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
+from opendbc.car.mazda.values import DBC, G46L_RADAR_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
   TORQUE_TUNES, CarControllerParams, MazdaFlags, MazdaSafetyFlags, WMI, platform_from_vin
 from opendbc.car.vin import Vin, is_valid_vin
 from opendbc.sunnypilot.car.mazda.values import MazdaFlagsSP
@@ -50,8 +50,6 @@ class CarInterface(CarInterfaceBase):
     # Only an unread EPS (docs, a failed query) falls back to the platform: a forced CX-5 2022 or CX-8
     # fingerprint on an unlisted older EPS then gets the floor and its banner, not a silent latch.
     eps_fw = {fw.fwVersion for fw in car_fw if fw.ecu == 'eps'}
-    if KSD5_EPS_FW in eps_fw:
-      ret.flags |= MazdaFlags.KSD5_EPS.value
     steer_to_zero = not eps_fw.isdisjoint(STEER_TO_ZERO_EPS_FW) or (not eps_fw and candidate in STEER_TO_ZERO_PLATFORMS)
     # The panda enforces the measured envelope the controller runs on every gen1 EPS.
     ret.safetyConfigs[0].safetyParam |= MazdaSafetyFlags.EPS_HW.value
