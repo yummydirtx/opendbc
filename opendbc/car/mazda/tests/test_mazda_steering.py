@@ -17,11 +17,12 @@ from opendbc.can import CANPacker
 from opendbc.car import DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.lateral import apply_driver_steer_torque_limits
-from opendbc.car.mazda.tests.conftest import CAM_LKAS, LongCtrlState, car_controller, car_params, controller_params, eps_fw, frame, \
+from opendbc.car.mazda.tests.conftest import CAM_LKAS, LongCtrlState, car_controller, car_interface, car_params, controller_params, eps_fw, frame, \
   mazda_car_state, parse_frame, step
-from opendbc.car.mazda.values import CAR, CarControllerParams, MazdaSafetyFlags
+from opendbc.car.mazda.values import CAR, CarControllerParams, MazdaFlags, MazdaSafetyFlags
 from opendbc.car.structs import CarParams
 from opendbc.safety.tests.libsafety import libsafety_py
+from opendbc.sunnypilot.car.lateral_tune import get_steer_rail_schedule
 
 SWAPPED_EPS_FW = eps_fw(b'KSD5-3210X-C-00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
 LEGACY_FW_EPS = eps_fw(b'K319-3210X-B-00' + b'\x00' * 9)  # THACO CX-5 2023, keeps the floor
@@ -97,6 +98,20 @@ class TestCarControllerParams:
     assert np.interp(5.0, bp, vals) == 1148
     assert np.interp(14.5, bp, vals) == 620
     assert np.interp(35.0, bp, vals) == 620
+
+  @pytest.mark.parametrize(("speed_kph", "ceiling"), [(0., 1200), (27.49, 1156), (27.5, 1148), (30., 1120), (40., 992),
+                                                       (45., 808), (49.98, 640), (49.99, 620), (120., 620)])
+  def test_ksd5_ceiling_matches_firmware_and_shared_rail(self, speed_kph, ceiling):
+    cp = car_params(CAR.MAZDA_CX9_2021, car_fw=SWAPPED_EPS_FW)
+    assert cp.flags & MazdaFlags.KSD5_EPS
+    params = CarControllerParams(cp)
+    speed = speed_kph * CV.KPH_TO_MS
+    assert np.interp(speed, *params.EPS_CEILING_LOOKUP) == ceiling
+    assert np.interp(speed, *get_steer_rail_schedule(cp)) == ceiling / params.STEER_MAX
+
+  def test_ksd5_curve_requires_the_exact_eps_fingerprint(self):
+    kb_params = controller_params(car_fw=eps_fw(b'KBST-3210X-A-00' + b'\x00' * 9))
+    assert kb_params.EPS_CEILING_LOOKUP == cx5_2022_params().EPS_CEILING_LOOKUP
 
   def test_steer_delta_matches_the_eps_rate_limit_at_this_steer_step(self):
     params = cx5_2022_params()
@@ -452,6 +467,21 @@ class TestDriverOverride:
 
   def test_a_push_with_the_command_keeps_all_of_it(self):
     assert self.settle(30., 40) == self.settle(30., 0)
+
+
+@pytest.mark.parametrize(("speed_kph", "ceiling"), [(20., 1200), (45., 808), (52., 620)])
+def test_ksd5_controller_sends_the_firmware_ceiling_within_panda_limits(speed_kph, ceiling):
+  interface = car_interface(alpha_long=False, car_fw=SWAPPED_EPS_FW)
+  cs = mazda_car_state(interface.CP, interface.CP_SP)
+  panda = Panda()
+  for i in range(130):
+    panda.driver(i, 0)
+    actuators, sends = step(interface.CC, cs, long_active=False, enabled=True, lat_active=True, torque=1.,
+                            v_ego=speed_kph * CV.KPH_TO_MS)
+    lkas = frame(sends, CAM_LKAS)
+    assert lkas is not None and panda.tx(lkas)
+  assert parse_frame(CAM_LKAS, lkas)["LKAS_REQUEST"] == ceiling
+  assert actuators.torqueOutputCan == ceiling
 
 
 def test_carstate_first_engage_hold_zeroes_the_steer_command(stock_cc, stock_cs):
