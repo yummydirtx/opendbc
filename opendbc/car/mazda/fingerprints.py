@@ -1,6 +1,6 @@
 """ AUTO-FORMATTED USING opendbc/car/debug/format_fingerprints.py, EDIT STRUCTURE THERE."""
 from opendbc.car.structs import CarParams
-from opendbc.car.mazda.values import CAR
+from opendbc.car.mazda.values import CAR, CFW_EPS_FW
 
 Ecu = CarParams.Ecu
 
@@ -10,6 +10,7 @@ FW_VERSIONS = {
       b'K319-3210X-B-00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'KBST-3210X-A-00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'KSD5-3210X-C-00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+      CFW_EPS_FW,
     ],
     (Ecu.engine, 0x7e0, None): [
       b'PEVK-188K2-A\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',

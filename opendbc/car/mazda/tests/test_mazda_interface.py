@@ -9,12 +9,13 @@ radar, and the interface's CAM_LANEINFO latch.
 """
 import pytest
 
-from opendbc.car import Bus, structs
+from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.mazda.fingerprints import FW_VERSIONS
-from opendbc.car.mazda.tests.conftest import CAM_LKAS, CAM_LANEINFO, car_interface, car_params, eps_fw, radar_fw
-from opendbc.car.mazda.values import CAR, DBC, G46L_RADAR_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
+from opendbc.car.mazda.interface import CarInterface
+from opendbc.car.mazda.tests.conftest import CAM_LKAS, CAM_LANEINFO, CRZ_INFO, car_interface, car_params, eps_fw, radar_fw
+from opendbc.car.mazda.values import CAR, CFW_EPS_FW, DBC, G46L_RADAR_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
   MazdaFlags, MazdaSafetyFlags
 
 Ecu = structs.CarParams.Ecu
@@ -38,31 +39,31 @@ G46L_FW = _g46l_stem + b'\x00' * (24 - len(_g46l_stem))
 # (candidate, EPS firmware) -> (steer-to-zero, alpha long offered)
 EPS_PROJECTIONS = {
   "cx5_2022": (CAR.MAZDA_CX5_2022, None, True, True),
-  "cx5_stock_eps": (CAR.MAZDA_CX5, STOCK_CX5_EPS_FW, False, False),
-  "cx5_no_fw": (CAR.MAZDA_CX5, None, False, False),
+  "cx5_stock_eps": (CAR.MAZDA_CX5, STOCK_CX5_EPS_FW, False, True),
+  "cx5_no_fw": (CAR.MAZDA_CX5, None, False, True),
   "cx5_swapped_eps": (CAR.MAZDA_CX5, SWAPPED_EPS_FW, True, True),
-  "cx5_legacy_fw": (CAR.MAZDA_CX5, LEGACY_FW_EPS, False, False),
+  "cx5_legacy_fw": (CAR.MAZDA_CX5, LEGACY_FW_EPS, False, True),
   "cx9_2021": (CAR.MAZDA_CX9_2021, None, False, False),
   "cx9_2021_stock_eps": (CAR.MAZDA_CX9_2021, b'TC3M-3210X-A-00' + b'\x00' * 9, False, False),
   "cx9": (CAR.MAZDA_CX9, None, False, False),
   "mazda3": (CAR.MAZDA_3, None, False, False),
   "mazda6": (CAR.MAZDA_6, None, False, False),
-  # the first-generation radar speaks no track dialect: the swap lifts the floor, no teardown is offered
+  # No radar bus is claimed and these cases have no firmware or CAN evidence of MRCC.
   "ke": (CAR.MAZDA_CX5_KE, None, False, False),
   "ke_swapped_eps": (CAR.MAZDA_CX5_KE, SWAPPED_EPS_FW, True, False),
   # the THACO CX-5 2023, and a forced 2022 fingerprint on an EPS the port has not listed: the
   # visible degradation is the 45 kph floor with its banner, not a silent latch
-  "cx5_2022_legacy_fw": (CAR.MAZDA_CX5_2022, LEGACY_FW_EPS, False, False),
-  "cx5_2022_unlisted_eps": (CAR.MAZDA_CX5_2022, UNLISTED_EPS_FW, False, False),
-  "cx5_2022_older_platform_eps": (CAR.MAZDA_CX5_2022, STOCK_CX5_EPS_FW, False, False),
+  "cx5_2022_legacy_fw": (CAR.MAZDA_CX5_2022, LEGACY_FW_EPS, False, True),
+  "cx5_2022_unlisted_eps": (CAR.MAZDA_CX5_2022, UNLISTED_EPS_FW, False, True),
+  "cx5_2022_older_platform_eps": (CAR.MAZDA_CX5_2022, STOCK_CX5_EPS_FW, False, True),
 }
 
 
 class TestMazdaEps:
   """What follows the EPS. Every gen1 Mazda EPS is the same hardware, so the measured envelope,
   the panda's matching limits, the 0.14 s actuator delay and lateral itself go with every car.
-  The firmware decides the rest: the 2022+ steer-to-zero firmware has no 45 kph floor, the
-  non-delivery latch and alpha long, and a swap carries it into an older body. An unread EPS
+  The steer-to-zero firmware removes the 45 kph floor and changes the non-delivery latch.
+  A swap carries those steering behaviors into an older body. An unread EPS
   (docs, a failed query) falls back to the platform. Everything keyed on the radar, camera or
   vehicle dynamics stays keyed on the model.
   """
@@ -89,16 +90,41 @@ class TestMazdaEps:
   @pytest.mark.parametrize("candidate", list(CAR))
   @pytest.mark.parametrize("swapped", [False, True], ids=["stock", "swapped_eps"])
   def test_every_platform(self, candidate, swapped):
-    # Lateral on every platform's own EPS, the envelope on the hardware. Alpha long is offered
-    # wherever the steer-to-zero EPS is, the platforms that ship it and any swap, except a
-    # platform whose DBC has no radar bus (the pre-2021 CX-9): the port has never seen its radar.
+    # Without radar detection evidence, Alpha Longitudinal uses the platform's radar claim.
+    # Platforms outside the CX-5 still require a steer-to-zero EPS.
     CP = car_params(candidate, car_fw=eps_fw(SWAPPED_EPS_FW) if swapped else None, alpha_long=True)
     assert not CP.dashcamOnly
     assert CP.flags & MazdaFlags.EPS_HW
     assert CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.EPS_HW.value
-    expected = (candidate in STEER_TO_ZERO_PLATFORMS or swapped) and Bus.radar in DBC[candidate]
+    expected = (candidate == CAR.MAZDA_CX5 or candidate in STEER_TO_ZERO_PLATFORMS or swapped) and Bus.radar in DBC[candidate]
     assert CP.alphaLongitudinalAvailable == expected
     assert bool(CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.RADAR_RACE.value) == expected
+
+  @pytest.mark.parametrize("alpha_long", [False, True], ids=["stock_long", "alpha_long"])
+  def test_2021_cx5_with_cfw_swap_uses_stock_donor_torque_configuration(self, alpha_long):
+    # CarParamsCache supplies readers when card starts again during the same boot.
+    cached_params = structs.CarParams()
+    cached_params.carFw = eps_fw(CFW_EPS_FW)
+    with structs.CarParams.from_bytes(cached_params.to_bytes()) as cached:
+      cfw = car_params(CAR.MAZDA_CX5, car_fw=list(cached.carFw), alpha_long=alpha_long)
+      assert cached.carFw[0].fwVersion == CFW_EPS_FW
+
+    stock = car_params(CAR.MAZDA_CX5, car_fw=eps_fw(SWAPPED_EPS_FW), alpha_long=alpha_long)
+    assert cfw.to_dict() == stock.to_dict()
+    assert cfw.steerControlType == structs.CarParams.SteerControlType.torque
+    assert cfw.lateralTuning.which() == 'torque'
+    assert cfw.flags & MazdaFlags.STEER_TO_ZERO_EPS
+    assert not cfw.dashcamOnly
+    assert cfw.alphaLongitudinalAvailable
+    assert cfw.openpilotLongitudinalControl == alpha_long
+
+  def test_unknown_modified_eps_is_dashcam_only(self):
+    unknown_cfw = UNLISTED_EPS_FW.replace(b'-', b'+')
+    CP = car_params(CAR.MAZDA_CX5, car_fw=eps_fw(unknown_cfw), alpha_long=True)
+    assert CP.dashcamOnly
+    assert not CP.alphaLongitudinalAvailable
+    assert not CP.openpilotLongitudinalControl
+    assert not CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.RADAR_RACE.value
 
   def test_swapped_eps_keeps_the_real_vehicle_specs(self):
     # EPS detection must not replace the chassis-specific physical parameters. steerRatio
@@ -112,8 +138,6 @@ class TestMazdaEps:
   def test_docs_are_generated_without_firmware(self, candidate):
     # car_fw is empty in docs mode, and the car picker consumes docs mode: every platform must
     # stay selectable there.
-    from opendbc.car import gen_empty_fingerprint
-    from opendbc.car.mazda.interface import CarInterface
     CP = CarInterface.get_params(candidate, gen_empty_fingerprint(), [], alpha_long=False, is_release=False, docs=True)
     assert not CP.dashcamOnly
 
@@ -130,8 +154,8 @@ class TestForeignRadar:
 
   A carried-forward platform bundle can claim a radar bus the physical car cannot fill;
   parsing that bus would starve radarTracks behind a parser that never goes valid. The
-  G46L gets the vision-only path, and alpha-long keys on the radar's dialect, not its
-  tracks (the race copies its CRZ_INFO like any other). Every other radar keeps the platform's
+  G46L gets the vision-only path. Alpha Longitudinal can use its live CRZ_INFO.
+  Every other radar keeps the platform's
   word, so an unlisted newer revision of a working radar loses nothing.
   """
 
@@ -144,20 +168,27 @@ class TestForeignRadar:
     assert CP.alphaLongitudinalAvailable
     assert CP.flags & MazdaFlags.G46L_RADAR
 
-  def test_g46l_unlocks_alpha_long_on_a_platform_without_a_radar_bus(self):
-    # the same car on its own platform: no radar bus claimed, but the G46L is reachable
-    # and its CRZ_INFO can be raced, so the port is offered with the swapped EPS
-    fw = eps_fw(SWAPPED_EPS_FW) + [radar_fw(G46L_FW)]
+  @pytest.mark.parametrize("eps", [None, SWAPPED_EPS_FW, CFW_EPS_FW], ids=["legacy", "stock_swap", "cfw_swap"])
+  def test_g46l_unlocks_alpha_long_on_the_ke_without_radar_tracks(self, eps):
+    fw = (eps_fw(eps) if eps else []) + [radar_fw(G46L_FW)]
     CP = car_params(CAR.MAZDA_CX5_KE, car_fw=fw, alpha_long=True)
     assert CP.radarUnavailable
     assert not CP.dashcamOnly
     assert CP.alphaLongitudinalAvailable
     assert CP.openpilotLongitudinalControl
     assert bool(CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.RADAR_RACE.value)
+    assert CP.minSteerSpeed == (0 if eps else pytest.approx(MIN_STEER_SPEED_STOCK_EPS, abs=5e-8))
 
-    # a stock EPS keeps the offer off even with the G46L present
-    stock = car_params(CAR.MAZDA_CX5_KE, car_fw=[radar_fw(G46L_FW)], alpha_long=True)
-    assert not stock.alphaLongitudinalAvailable
+  @pytest.mark.parametrize("bus, length, available", [(0, 8, True), (0, 7, False), (2, 8, False)])
+  def test_ke_uses_the_live_radar_command_when_radar_firmware_is_unavailable(self, bus, length, available):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[bus][CRZ_INFO] = length
+    CP = CarInterface.get_params(CAR.MAZDA_CX5_KE, fingerprint, [], alpha_long=True, is_release=False, docs=False)
+    assert CP.radarUnavailable
+    assert CP.alphaLongitudinalAvailable == available
+    assert CP.openpilotLongitudinalControl == available
+    assert bool(CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.RADAR_RACE.value) == available
+    assert CP.minSteerSpeed == pytest.approx(MIN_STEER_SPEED_STOCK_EPS, abs=5e-8)
 
   def test_an_unknown_radar_keeps_the_stock_parse_path(self):
     # an unlisted newer revision of a working radar must not silently lose its tracks:

@@ -179,8 +179,7 @@ class MazdaFlags(IntFlag):
   # LKAS_TRACK_STATE standby semantics.
   STEER_TO_ZERO_EPS = 2
   # Every other gen1 Mazda EPS: the same hardware on firmware that keeps the 45 kph floor. Same
-  # envelope and tune; the floor, the start-up hold, the refusal alert and alpha long stay with
-  # steer-to-zero.
+  # envelope and tune, with different low-speed steering and fault handling.
   LEGACY_FW_EPS = 4
   # Everything keyed on the measured hardware rather than on what the firmware permits.
   EPS_HW = STEER_TO_ZERO_EPS | LEGACY_FW_EPS
@@ -283,15 +282,21 @@ TORQUE_TUNES = {
 }
 
 
+# This danger-cfw image preserves the stock KSD5 torque protocol.
+CFW_EPS_FW = b'KSD5+3210X+C+00' + b'\x00' * 9
+
 # Keep steer-to-zero firmware synchronized with the STEER_TO_ZERO_PLATFORMS EPS entries in fingerprints.py.
 STEER_TO_ZERO_EPS_FW = {
   b'K0A1-3210X-A-00\x00\x00\x00\x00\x00\x00\x00\x00\x00',  # CX-8 2023 (Japan)
   b'KBST-3210X-A-00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
   b'KSD5-3210X-C-00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+  CFW_EPS_FW,
 }
 
 # Platforms that ship the steer-to-zero EPS from the factory: what an unread EPS falls back to.
 STEER_TO_ZERO_PLATFORMS = frozenset({CAR.MAZDA_CX5_2022, CAR.MAZDA_CX8_2023})
+
+CX5_PLATFORMS = frozenset({CAR.MAZDA_CX5_KE, CAR.MAZDA_CX5, CAR.MAZDA_CX5_2022})
 
 # The 2016.5-era radar an EPS-swapped older body can keep: no tracks on bus 0, one static frame
 # (docs/zoompilot/mazda-longitudinal.md). Stored unpadded and matched with nulls stripped.
@@ -353,7 +358,7 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
   return {str(c) for c in candidates}
 
 FW_QUERY_CONFIG = FwQueryConfig(
-  fw_version_regex=br"[A-Z0-9-]{11,16}\x00{8,13}",
+  fw_version_regex=br"[A-Z0-9+-]{11,16}\x00{8,13}",
   requests=[
     # TODO: check data to ensure ABS does not skip ISO-TP frames on bus 0
     Request(

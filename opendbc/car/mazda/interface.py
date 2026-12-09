@@ -5,9 +5,9 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.mazda.carcontroller import CarController
 from opendbc.car.mazda.carstate import CarState
-from opendbc.car.mazda.mazdacan import crz_info_accel
+from opendbc.car.mazda.mazdacan import CRZ_INFO_ADDR, crz_info_accel
 from opendbc.car.mazda.radar_interface import RadarInterface
-from opendbc.car.mazda.values import DBC, G46L_RADAR_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
+from opendbc.car.mazda.values import CFW_EPS_FW, CX5_PLATFORMS, DBC, G46L_RADAR_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
   TORQUE_TUNES, CarControllerParams, MazdaFlags, MazdaSafetyFlags, WMI, platform_from_vin
 from opendbc.car.vin import Vin, is_valid_vin
 from opendbc.sunnypilot.car.mazda.values import MazdaFlagsSP
@@ -46,21 +46,30 @@ class CarInterface(CarInterfaceBase):
     # Only an unread EPS (docs, a failed query) falls back to the platform: a forced CX-5 2022 or CX-8
     # fingerprint on an unlisted older EPS then gets the floor and its banner, not a silent latch.
     eps_fw = {fw.fwVersion for fw in car_fw if fw.ecu == 'eps'}
+    # The known danger-cfw image accepts the same torque frames as stock KSD5.
+    # An unrecognized modified image has no established torque behavior.
+    unknown_cfw = {fw for fw in eps_fw if b'+' in fw and fw != CFW_EPS_FW}
+    if unknown_cfw:
+      ret.dashcamOnly = True
+      carlog.error({"event": "mazdaModifiedEps", "eps_fw": sorted(fw.decode(errors="replace") for fw in unknown_cfw)})
+
     steer_to_zero = not eps_fw.isdisjoint(STEER_TO_ZERO_EPS_FW) or (not eps_fw and candidate in STEER_TO_ZERO_PLATFORMS)
     # The panda enforces the measured envelope the controller runs on every gen1 EPS.
     ret.safetyConfigs[0].safetyParam |= MazdaSafetyFlags.EPS_HW.value
     if steer_to_zero:
       ret.flags |= MazdaFlags.STEER_TO_ZERO_EPS.value
     else:
-      # Same envelope and tune; only the firmware's floor, latch semantics and alpha long differ.
+      # The older firmware keeps its speed floor and fault handling in either longitudinal mode.
       ret.minSteerSpeed = LKAS_LIMITS.DISABLE_SPEED * CV.KPH_TO_MS
       ret.flags |= MazdaFlags.LEGACY_FW_EPS.value
 
     # Alpha long races the live radar's CRZ_INFO (mazda.h, mazda_race_build): the radar keeps
     # engagement, the dash, the standstill hold and the camera's AEB inputs, and openpilot keeps its
-    # tracks. Offered wherever the platform has an MRCC radar. The EPS gate stays: a stock older EPS
-    # cuts lateral below 45 kph, so stop-and-go would run unsteered.
-    ret.alphaLongitudinalAvailable = steer_to_zero and (Bus.radar in DBC[candidate] or g46l_radar)
+    # tracks. The KE CX-5 can have MRCC without exposing tracks, so its live CRZ_INFO also proves
+    # that the radar command is present. All CX-5s with MRCC can use alpha long with their own EPS.
+    is_cx5 = candidate in CX5_PLATFORMS
+    has_mrcc_radar = Bus.radar in DBC[candidate] or g46l_radar or (is_cx5 and fingerprint[0].get(CRZ_INFO_ADDR) == 8)
+    ret.alphaLongitudinalAvailable = not ret.dashcamOnly and has_mrcc_radar and (is_cx5 or steer_to_zero)
     ret.openpilotLongitudinalControl = alpha_long and ret.alphaLongitudinalAvailable
     if ret.openpilotLongitudinalControl:
       ret.safetyConfigs[0].safetyParam |= MazdaSafetyFlags.RADAR_RACE.value
@@ -118,7 +127,7 @@ class CarInterface(CarInterfaceBase):
       for addr, dat, src in frames:
         if addr == 0x440 and src == 2 and len(dat) == 8:
           raw, received = bytes(dat), True
-        elif addr == 0x21B and src == 128 and len(dat) == 8:
+        elif addr == CRZ_INFO_ADDR and src == 128 and len(dat) == 8:
           race_accels.append(crz_info_accel(bytes(dat)))
     self.CS.race_frames_this_update = race_accels
     self.CS.cam_laneinfo_raw = raw

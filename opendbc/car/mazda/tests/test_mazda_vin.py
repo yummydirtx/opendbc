@@ -9,7 +9,7 @@ import pytest
 from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.mazda.fingerprints import FW_VERSIONS
 from opendbc.car.mazda.tests.conftest import Ecu, car_fw
-from opendbc.car.mazda.values import CAR, match_fw_to_car_fuzzy, platform_from_vin
+from opendbc.car.mazda.values import CAR, CFW_EPS_FW, match_fw_to_car_fuzzy, platform_from_vin
 from opendbc.car.vin import VIN_UNKNOWN
 
 # a steer-to-zero EPS a swap donates; the CX-5 2022 list also carries legacy firmware now
@@ -172,6 +172,16 @@ class TestMatchFwToCarVinFallback:
     exact_match, matches = match_fw_to_car(stock, make_vin('JM3', 'TC', 'M'))
     assert exact_match
     assert matches == {str(CAR.MAZDA_CX9_2021)}
+
+  def test_cfw_on_its_donor_platform_is_an_exact_match(self):
+    stock = [car_fw(ecu, addr, CFW_EPS_FW if ecu == Ecu.eps else versions[0])
+             for (ecu, addr, _), versions in FW_VERSIONS[CAR.MAZDA_CX5_2022].items()]
+    assert match_fw_to_car(stock, VIN_UNKNOWN) == (True, {str(CAR.MAZDA_CX5_2022)})
+
+  def test_2021_cx5_with_cfw_swap_still_matches_its_body(self):
+    body = [car_fw(ecu, addr, versions[0]) for (ecu, addr, _), versions in FW_VERSIONS[CAR.MAZDA_CX5].items() if ecu != Ecu.eps]
+    fw = body + [car_fw(Ecu.eps, 0x730, CFW_EPS_FW)]
+    assert match_fw_to_car(fw, make_vin('JM3', 'KF', 'M')) == (False, {str(CAR.MAZDA_CX5)})
 
   def test_reported_ke_exact_matches_on_its_body_ecus(self):
     # the 2016.5 report: a 2022 CX-5 EPS swap riding on first-generation body ECUs.

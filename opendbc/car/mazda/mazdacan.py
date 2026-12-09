@@ -1,5 +1,7 @@
 from opendbc.car.mazda.values import Buttons, CarControllerParams, MazdaFlags
 
+CRZ_INFO_ADDR = 0x21B
+
 
 def crz_info_checksum(dat: bytes) -> int:
   # The PCM's rule (PW8G FUN_08ff774c): invert the sum of bytes 0-6 without bits 40-43 and 54-55,
@@ -9,7 +11,7 @@ def crz_info_checksum(dat: bytes) -> int:
 
 # The radar's CRZ_INFO is the one checked frame: the race copies it (mazda.h). Its counter is the
 # DBC's COUNTER, which the parser checks by name.
-MAZDA_CHECKSUM_FIELDS = {0x21b: ("CHKSUM",)}
+MAZDA_CHECKSUM_FIELDS = {CRZ_INFO_ADDR: ("CHKSUM",)}
 
 
 def mazda_checksum(address: int, sig, d: bytearray) -> int:
