@@ -200,6 +200,13 @@ class MazdaSafetyFlags(IntFlag):
   EPS_HW = 2
   # Longitudinal by racing the live radar's CRZ_INFO (mazda.h, mazda_race_build).
   RADAR_RACE = 8
+  # The race holds the bus over a PCM read that would land between the radar's frame and ours. The
+  # Mitsubishi PCM (PX2G-*) reads CRZ_INFO on its own 20 ms schedule and needs it; Denso PCMs check
+  # every frame and do not, and the hold costs them only bus time (interface.py sets it unless the
+  # PCM is a known Denso part).
+  PCM_HOLD = 16
+  # Parked race calibration (race_probe.py): races only with the radar's ACC off and the car stopped.
+  RACE_PROBE = 32
 
 
 class WMI(StrEnum):
@@ -300,6 +307,11 @@ CX5_PLATFORMS = frozenset({CAR.MAZDA_CX5_KE, CAR.MAZDA_CX5, CAR.MAZDA_CX5_2022})
 
 # The 2016.5-era radar an EPS-swapped older body can keep: no tracks on bus 0, one static frame
 # (docs/zoompilot/mazda-longitudinal.md). Stored unpadded and matched with nulls stripped.
+# Engine (PCM) parts known to be Denso, which check every CRZ_INFO as it arrives: the race needs no
+# bus hold on them (MazdaSafetyFlags.PCM_HOLD). Only PW8G is confirmed (its plaintext image); every
+# other part gets the hold, which costs a Denso only bus time.
+DENSO_PCM_PREFIXES = (b'PW8G-',)
+
 G46L_RADAR_FW = {
   b'G46L-67XA1-C',
 }

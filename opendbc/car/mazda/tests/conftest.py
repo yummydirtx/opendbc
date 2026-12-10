@@ -64,6 +64,19 @@ def radar_fw(version: bytes) -> structs.CarParams.CarFw:
   return car_fw(Ecu.fwdRadar, 0x764, version)
 
 
+def reported_2021_cfw_fw() -> list[structs.CarParams.CarFw]:
+  # The complete firmware set reported by a 2021 CX-5 with the modified KSD5 donor EPS.
+  versions = (
+    (Ecu.fwdRadar, 0x764, b'K131-67XK2-E'),
+    (Ecu.transmission, 0x7e1, b'PYB2-21PS1-G'),
+    (Ecu.eps, 0x730, b'KSD5+3210X+C+00'),
+    (Ecu.engine, 0x7e0, b'PX2G-188K2-F'),
+    (Ecu.fwdCamera, 0x706, b'GSH7-67XK2-P'),
+    (Ecu.abs, 0x760, b'KBJ5-437K2-B'),
+  )
+  return [car_fw(ecu, addr, version.ljust(24, b'\x00')) for ecu, addr, version in versions]
+
+
 def car_params(candidate=CAR.MAZDA_CX5_2022, alpha_long=False, car_fw=None) -> structs.CarParams:
   return CarInterface.get_params(candidate, gen_empty_fingerprint(), car_fw or [],
                                  alpha_long=alpha_long, is_release=False, docs=False)

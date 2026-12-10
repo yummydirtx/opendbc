@@ -14,7 +14,8 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.mazda.fingerprints import FW_VERSIONS
 from opendbc.car.mazda.interface import CarInterface
-from opendbc.car.mazda.tests.conftest import CAM_LKAS, CAM_LANEINFO, CRZ_INFO, car_interface, car_params, eps_fw, radar_fw
+from opendbc.car.mazda.tests.conftest import CAM_LKAS, CAM_LANEINFO, CRZ_INFO, car_fw, car_interface, car_params, eps_fw, radar_fw, \
+  reported_2021_cfw_fw
 from opendbc.car.mazda.values import CAR, CFW_EPS_FW, DBC, G46L_RADAR_FW, LKAS_LIMITS, STEER_TO_ZERO_EPS_FW, STEER_TO_ZERO_PLATFORMS, \
   MazdaFlags, MazdaSafetyFlags
 
@@ -126,6 +127,23 @@ class TestMazdaEps:
     assert not CP.openpilotLongitudinalControl
     assert not CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.RADAR_RACE.value
 
+  @pytest.mark.parametrize("alpha_long", [False, True])
+  def test_reported_2021_cfw_keeps_torque_and_px2g_hold(self, alpha_long):
+    cached_params = structs.CarParams()
+    cached_params.carFw = reported_2021_cfw_fw()
+    with structs.CarParams.from_bytes(cached_params.to_bytes()) as cached:
+      CP = car_params(CAR.MAZDA_CX5, car_fw=list(cached.carFw), alpha_long=alpha_long)
+    assert CP.steerControlType == structs.CarParams.SteerControlType.torque
+    assert CP.lateralTuning.which() == 'torque'
+    assert CP.flags & MazdaFlags.STEER_TO_ZERO_EPS
+    assert not CP.flags & MazdaFlags.LEGACY_FW_EPS
+    assert not CP.dashcamOnly
+    assert CP.alphaLongitudinalAvailable
+    assert CP.openpilotLongitudinalControl == alpha_long
+    safety = CP.safetyConfigs[0].safetyParam
+    assert bool(safety & MazdaSafetyFlags.RADAR_RACE) == alpha_long
+    assert bool(safety & MazdaSafetyFlags.PCM_HOLD) == alpha_long
+
   def test_swapped_eps_keeps_the_real_vehicle_specs(self):
     # EPS detection must not replace the chassis-specific physical parameters. steerRatio
     # no longer separates the platforms: the pre-2022 racks run the 2022's 18.1 too.
@@ -189,6 +207,20 @@ class TestForeignRadar:
     assert CP.openpilotLongitudinalControl == available
     assert bool(CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.RADAR_RACE.value) == available
     assert CP.minSteerSpeed == pytest.approx(MIN_STEER_SPEED_STOCK_EPS, abs=5e-8)
+
+  def test_pcm_hold_unless_the_pcm_is_a_known_denso(self):
+    # the race holds the bus over the PCM's reads on every PCM but a known Denso part, which checks
+    # every frame: an unknown or unread PCM must not race without the hold
+    def engine_fw(part):
+      return [car_fw(Ecu.engine, 0x7e0, part + b'\x00' * 16)]
+    for part, hold in ((b'PW8G-188K2-A', False), (b'PX2G-188K2-H', True), (b'PX2H-188K2-H', True), (None, True)):
+      fw = eps_fw(SWAPPED_EPS_FW) + (engine_fw(part) if part else [])
+      CP = car_params(CAR.MAZDA_CX5_2022, car_fw=fw, alpha_long=True)
+      assert CP.openpilotLongitudinalControl
+      assert bool(CP.safetyConfigs[0].safetyParam & MazdaSafetyFlags.PCM_HOLD.value) == hold, part
+    # without alpha long nothing races, so nothing holds
+    stock = car_params(CAR.MAZDA_CX5_2022, car_fw=eps_fw(SWAPPED_EPS_FW) + engine_fw(b'PX2G-188K2-H'))
+    assert not stock.safetyConfigs[0].safetyParam & MazdaSafetyFlags.PCM_HOLD.value
 
   def test_an_unknown_radar_keeps_the_stock_parse_path(self):
     # an unlisted newer revision of a working radar must not silently lose its tracks:
