@@ -4,7 +4,7 @@ Copyright (c) 2026-, Zeph Leggett.
 This file is part of zoompilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-In-EPS angle steering for the KSD5 EPS, wire protocol M1 with telemetry layout 4
+In-EPS angle steering for the KSD5 EPS, wire protocol M1 with telemetry layouts 4 and 5
 (zoompilot-research eps_angle/spec25/protocol_m1.md, revision 2.5; eps_angle/spec26, revision 2.6.x, the same wire).
 
 openpilot sends a target steering angle in the existing LKAS frame 0x243 and a position loop inside the
@@ -19,7 +19,7 @@ The contract with the EPS:
   frame of its sequence or later; counter 0 drops all freshness and the engage hold and starts them again
   (the second 0 of a run is the same restart).
 - STANDBY (mode 1), target = the wheel angle (0x082), until a fresh 0x6B2 shows ARMED, REF_LATCHED and no FAULT,
-  and a 0x6B3 IDENT page shows a (BUILD, CAL_ID) pair on this side's list (every 0x6B3: LAYOUT 4).
+  and a 0x6B3 IDENT page shows a (BUILD, CAL_ID) pair on the matching layout.
   STANDBY_HOLD_FRAMES of that, answered with NO_REQUEST, are kept as an extra on top of ARMED.
 - openpilot's measured angle (carState steeringAngleDeg) is 0x082, as on the torque path. The panda gets 0x082 in
   STANDBY, and the first DRIVE target is the last STANDBY target.
@@ -32,6 +32,7 @@ the driver override), so this side sends the plan under the panda row's limits a
 
 Every angle on the wire has the sign of 0x082 STEER_ANGLE (openpilot steeringAngleDeg).
 """
+import os
 from enum import IntEnum
 
 import numpy as np
@@ -71,11 +72,15 @@ FB_SLOW_ADDR = 0x6B3
 # clears on a STANDBY, from the second the fault holds until power-off), and it owns the driver override (the hand-over
 # latch, REASON 7 / LAW_LATCHED, from stock's exit counter). A run starts only with |THETA - 0x082| within its latch
 # tolerance: otherwise REASON 6 ANGLE_INVALID, not latched, tried again every tick (ENGAGE_ACCEPT_S).
-BUILD_ID = 0x13           # v5.1, revision 3.1
-CAL_ID = 0xFA90           # cal_target_r9c as calibration v12, the spec's serialiser's
+# The V6 image is test-only. Match the host safety simulator, leaving the on-device pair unchanged.
+V5_1 = (0x13, 0xFA90)      # cal_target_r9c, calibration v12
+V6 = (0x14, 0x205E)       # cal_target_r9b with the angle table, calibration v13
+CURRENT_FIRMWARE = V6 if os.getenv("SIMULATION") == "1" else V5_1
+BUILD_ID, CAL_ID = CURRENT_FIRMWARE
 BUILD_V4 = 0x11          # v4, revision 2.9: the bridge pair
 CAL_ID_V4 = 0x13B7       # cal_target_r9b, the block v4 carries
-FIRMWARES = {(BUILD_ID, CAL_ID): "cal_target_r9c", (BUILD_V4, CAL_ID_V4): "cal_target_r9b"}
+FIRMWARES = {CURRENT_FIRMWARE: "cal_target_r9b" if CURRENT_FIRMWARE == V6 else "cal_target_r9c",
+             (BUILD_V4, CAL_ID_V4): "cal_target_r9b"}
 LAYOUT_VERSION = 5        # telemetry layout, every 0x6B3 byte 0 [7:4] (5: byte 1 bit 3 AT_LIMIT)
 LAYOUT_BUILDS = {4: BUILD_V4, LAYOUT_VERSION: BUILD_ID}   # the layout each accepted build speaks (bridge: v4 on 4)
 LAYOUTS_NAMING_BUILD = (4, LAYOUT_VERSION)   # IDENT pages whose BUILD names an older or newer EPS for the alert
@@ -375,13 +380,13 @@ def decode_fast(dat: bytes | bytearray) -> dict:
 
 
 def decode_slow(dat: bytes | bytearray) -> dict:
-  """0x6B3, layout 4 (protocol_m1.md 3.2): the flags and the slot in every frame, then the page payload.
+  """0x6B3, layouts 4 and 5 (protocol_m1.md 3.2): the flags and the slot in every frame, then the page payload.
   Raw units: slot and MOTOR native EPS sign, I_TERM / D_PRE output units, DRIVER 0x082 sign. Page LAW: AUTH is the smallest
   of the authority ramp, the post-latch ramp and the opposing-hand gain; byte 5 bit 7 LAW_LATCHED, bits 6:0 SEEDS (the
   engage-seed routine's write count). Page MOTOR byte 6: HANDS (bits 2:1) 3 while latched and 0 otherwise, DRV_OPPOSE
   (bit 3: counter-torque against the direction of travel, or any torque on a straight), bits 4-5 reserved 0, ASSIST (bit 6:
-  the driver helping in the direction of travel); all of it for logs, nothing acts on it beyond the soft cue. AT_LIMIT (layout 5) is the EPS at its torque limit. No TBAR page
-  (PAGE_CYCLE)."""
+  the driver helping in the direction of travel). These are logged and used for the soft cue. Layout 5 uses AT_LIMIT
+  to report the torque limit. V6 leaves the legacy STOCK_CLIP flag clear. No TBAR page (PAGE_CYCLE)."""
   page = dat[1] >> 5
   d = {"layout": dat[0] >> 4, "counter": dat[0] & 0xF, "page": page,
        "tgt_clamp": bool(dat[1] & 0x10), "at_limit": (dat[0] >> 4) == LAYOUT_VERSION and bool(dat[1] & 0x8), "stock_clip": bool(dat[1] & 0x4),
@@ -404,8 +409,8 @@ def decode_slow(dat: bytes | bytearray) -> dict:
 
 
 def slow_frame_ok(slow: dict) -> bool:
-  """A 0x6B3 this code speaks (mazda_angle.h mazda_angle_rx_unchecked): LAYOUT 4 on every frame, a page layout 4
-  has, BUILD_ID on IDENT pages, and a run (counter 0) that starts on IDENT. Anything else is sticky."""
+  """A 0x6B3 this code speaks (mazda_angle.h mazda_angle_rx_unchecked): a known layout and page,
+  the matching build on IDENT pages, and a run (counter 0) that starts on IDENT. Anything else is sticky."""
   if slow["layout"] not in LAYOUT_BUILDS or slow["page"] > max(Page):
     return False
   if slow["page"] == Page.IDENT:

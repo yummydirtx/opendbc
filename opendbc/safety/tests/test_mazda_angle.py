@@ -750,10 +750,10 @@ class MazdaAngleBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
       self.assertFalse(self._gate_case(lambda p=page: (self._fast(), self._slow(page=p), self._fast(), self._fast())), page)
 
   def test_gate_wrong_build_on_ident(self):
-    # every earlier build (0x0A, 0x0C, 0x0D, 0x10 and 0x12 were driven; eps_flash updates them), 0x0E and 0x0F (never
-    # shipped), 0x14 and anything after
-    for build in (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x14, 0x1A,
-                  0x1C, 0x1D, 0x8A, 0x8D, 0x90, 0xFF):
+    # Every other build on the current layout, even with the expected calibration.
+    for build in range(256):
+      if build == angle.BUILD_ID:
+        continue
       self.assertFalse(self._gate_case(lambda b=build: (self._slow(build=b), [self._fast() for _ in range(3)])), build)
       # sticky: a right build after a wrong one does not clear it, nor a wrong one after a right one
       self.assertFalse(self._gate_case(lambda b=build: (self._slow(build=b), self._slow(), [self._fast() for _ in range(3)])), build)
@@ -768,7 +768,9 @@ class MazdaAngleBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     # the IDENT page's (BUILD, CAL_ID) must be the one listed pair (angle.BUILD_ID / CAL_ID, mazda_angle.h MAZDA_ANGLE_BUILD /
     # MAZDA_ANGLE_CAL_ID)
     self.assertEqual(set(angle.FIRMWARES), {(angle.BUILD_ID, angle.CAL_ID), (angle.BUILD_V4, angle.CAL_ID_V4)})
-    self.assertEqual((angle.BUILD_ID, angle.CAL_ID, angle.BUILD_V4, angle.CAL_ID_V4), (0x13, 0xFA90, 0x11, 0x13B7))
+    expected = (0x14, 0x205E) if os.getenv("SIMULATION") == "1" else (0x13, 0xFA90)
+    self.assertEqual((angle.BUILD_ID, angle.CAL_ID), expected)
+    self.assertEqual((angle.BUILD_V4, angle.CAL_ID_V4), (0x11, 0x13B7))
     payload = [angle.BUILD_ID, *CAL_ID.to_bytes(2, "big")]
     self.assertTrue(self._gate_case(lambda: (self._slow(payload=payload), [self._fast() for _ in range(3)])))
     self.assertTrue(self._gate_case(lambda: (self._arm(), self._slow(payload=payload), self._fast())))
@@ -788,7 +790,9 @@ class MazdaAngleBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   def test_gate_old_and_cross_pairs(self):
     # build and calibration are one check: every pair an earlier firmware had, the listed calibration on any other build
     # and any other calibration on the listed build, sticky like a wrong build
-    pairs = (*OLD_PAIRS, *((b, CAL_ID) for b in (0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x14)),
+    other = angle.V5_1 if angle.CURRENT_FIRMWARE == angle.V6 else angle.V6
+    pairs = (*OLD_PAIRS, other, (0x14, 0xFA90), (0x13, 0x205E),
+             *((b, CAL_ID) for b in (0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, angle.BUILD_ID + 1)),
              *((angle.BUILD_ID, c) for _, c in OLD_PAIRS if c != CAL_ID),
              (angle.BUILD_ID, CAL_ID ^ 0x0001), (angle.BUILD_ID, CAL_ID ^ 0x8000), (angle.BUILD_ID, CAL_ID ^ 0x0100))
     for build, cal_id in pairs:

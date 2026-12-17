@@ -31,7 +31,7 @@
 // forwarded, openpilot's STANDBY at the wheel (the inactive frame other brands may always send) still reaches the
 // EPS: it steers nothing and ends the angle loop at once. DRIVE stays refused, and 0x440 stays the camera's.
 #define MAZDA_ANGLE_RELEASE_MAX 100000U  // us
-// Telemetry layout 4: 0x6B3 LAYOUT on every frame, BUILD and CAL_ID on page IDENT (mazda_angle_firmware_known)
+// Telemetry layouts 4 and 5: 0x6B3 LAYOUT on every frame, BUILD and CAL_ID on page IDENT (mazda_angle_firmware_known)
 #define MAZDA_ANGLE_LAYOUT       0x5U
 #define MAZDA_ANGLE_LAYOUT_V4    0x4U   // bridge (owner, 2026-12-14): v4's layout, only with build 0x11
 #define MAZDA_ANGLE_PAGE_IDENT   0U
@@ -57,9 +57,15 @@
 // or block is refused. One pair: every car runs the current firmware (owner, 2026-12-11), 0x13 (revision 3.1) with
 // cal_target_r9c. 0x12 (revision 3.0) is not known: it dropped out on the road, which 3.1 fixes. 0x10, 0x11 and 0x12
 // share the block 0x13B7, so the build is what refuses 2.8 and 3.0; 0x11 is known only through the bridge below.
+// Only the host simulator selects the test-only V6 pair. The panda build stays on V5.1.
+#ifdef MAZDA_EPS_V6_SIM
+#define MAZDA_ANGLE_BUILD   0x14U
+#define MAZDA_ANGLE_CAL_ID  0x205EU  // cal_target_r9b with angle table, calibration v13
+#else
 #define MAZDA_ANGLE_BUILD   0x13U
-#define MAZDA_ANGLE_BUILD_V4 0x11U  // bridge: v4 on layout 4; remove once every car runs the current firmware
 #define MAZDA_ANGLE_CAL_ID  0xFA90U  // cal_target_r9c, calibration v12
+#endif
+#define MAZDA_ANGLE_BUILD_V4 0x11U  // bridge: v4 on layout 4; remove once every car runs the current firmware
 #define MAZDA_ANGLE_CAL_ID_V4 0x13B7U  // cal_target_r9b, the block v4 carries
 
 // 0x082 checksum (byte 4) over the 15-bit angle and the counter, matched on every frame of a drive

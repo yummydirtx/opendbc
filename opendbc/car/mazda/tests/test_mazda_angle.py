@@ -450,7 +450,7 @@ class TestFeedback:
     assert not fb.ready
 
   def test_build_and_layout(self):
-    bad = [*(slow(0, build=b) for b in (0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x14)),
+    bad = [*(slow(0, build=b) for b in (0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0E, 0x0F, 0x10, 0x11, 0x12, angle.BUILD_ID + 1)),
            slow(4, build=0x00),  # wrong build
            slow(4, Page.LAW, layout=1), slow(4, layout=2), slow(4, Page.SPEED, layout=3), slow(4, layout=3), slow(4, layout=4), slow(4, layout=6),
            slow(4, layout=0),  # wrong layout (3 is revision 2.2's)
@@ -1077,24 +1077,23 @@ OLD_CAL_IDS = (0xF272, 0x7D80, 0xDAA2, 0x1598, 0x6073, 0x7228, 0xEF73, 0x4DA6, 0
 class TestRevision24:
   """Spec revision 2.4 on: reasons 12 CALL_GAP and 13 STATE_FAULT, and the one (BUILD, CAL_ID) pair DRIVE is allowed with."""
 
-  def test_the_one_pair(self):
-    # every car runs the current firmware (owner, 2026-12-11): v5.1 with cal_target_r9c. v4 stays bridged with its own
-    # block (owner, 2026-12-14), each build on its own layout. v5 (0x12, 0x13B7) is not listed.
-    assert angle.FIRMWARES == {(0x13, 0xFA90): "cal_target_r9c", (0x11, 0x13B7): "cal_target_r9b"}
-    assert angle.LAYOUT_BUILDS == {5: 0x13, 4: 0x11}
-    assert (angle.BUILD_ID, angle.CAL_ID) == (0x13, 0xFA90) and (angle.BUILD_V4, angle.CAL_ID_V4) == (0x11, 0x13B7)
-    assert (0x12, 0x13B7) not in angle.FIRMWARES and (0x12, 0xFA90) not in angle.FIRMWARES
+  def test_listed_pairs(self):
+    expected = (0x14, 0x205E, "cal_target_r9b") if os.getenv("SIMULATION") == "1" else (0x13, 0xFA90, "cal_target_r9c")
+    build, cal, name = expected
+    assert angle.FIRMWARES == {(build, cal): name, (0x11, 0x13B7): "cal_target_r9b"}
+    assert angle.LAYOUT_BUILDS == {5: build, 4: 0x11}
+    assert (angle.BUILD_ID, angle.CAL_ID) == (build, cal) and (angle.BUILD_V4, angle.CAL_ID_V4) == (0x11, 0x13B7)
     assert angle.PLAN_LEAD_FIRMWARES == frozenset(angle.FIRMWARES)
 
   def test_pair_matches_the_panda(self):
-    # mazda_angle.h's pair is the same, one named constant each
     import re
     with open(os.path.join(os.path.dirname(angle.__file__), "../../safety/modes/mazda_angle.h")) as f:
       src = f.read()
-    assert {n: int(v, 16) for n, v in re.findall(r"#define (MAZDA_ANGLE_CAL_ID\w*)\s+0x([0-9A-F]{4})U", src)} == \
-      {"MAZDA_ANGLE_CAL_ID": angle.CAL_ID, "MAZDA_ANGLE_CAL_ID_V4": angle.CAL_ID_V4}
-    assert {n: int(v, 16) for n, v in re.findall(r"#define (MAZDA_ANGLE_BUILD\w*)\s+0x([0-9A-F]{2})U", src)} == \
-      {"MAZDA_ANGLE_BUILD": angle.BUILD_ID, "MAZDA_ANGLE_BUILD_V4": angle.BUILD_V4}
+    # Pair the definitions within each conditional branch. A dict by name would silently drop the first pair.
+    pairs = re.findall(r"#define MAZDA_ANGLE_BUILD\s+0x([0-9A-F]{2})U\s+#define MAZDA_ANGLE_CAL_ID\s+0x([0-9A-F]{4})U", src)
+    assert [(int(b, 16), int(c, 16)) for b, c in pairs] == [angle.V6, angle.V5_1]
+    assert f"#define MAZDA_ANGLE_BUILD_V4 0x{angle.BUILD_V4:02X}U" in src
+    assert f"#define MAZDA_ANGLE_CAL_ID_V4 0x{angle.CAL_ID_V4:04X}U" in src
 
   def test_v4_bridge_on_its_layout(self):
     # v4 (0x11) steers on layout 4 only, with its own block; on layout 5 it is refused, and so is the current build on
@@ -1110,15 +1109,15 @@ class TestRevision24:
     assert fb.permanent_fault and fb.cause == angle.Cause.CAL_UNKNOWN and fb.firmware is None
     _feed(fb, [(angle.FB_SLOW_ADDR, slow(3, page=Page.LOOP, layout=4, at_limit=True))])
     assert not fb.slow["at_limit"]   # layout 4's bit 3 is AUTH_CLIP, not AT_LIMIT
-    for build, layout in ((0x11, 5), (0x13, 4)):
+    for build, layout in ((0x11, 5), (angle.BUILD_ID, 4)):
       fb = AngleFeedback()
       _feed(fb, [(angle.FB_SLOW_ADDR, slow(0, build=build, layout=layout)), (angle.FB_FAST_ADDR, fast(0))])
       for c in READY_CTRS:
         _feed(fb, [(angle.FB_FAST_ADDR, fast(c))])
       assert fb.permanent_fault and not fb.ready and fb.firmware is None, (build, layout)
 
-  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x14, 0xFF])
-  @pytest.mark.parametrize("cal_id", [angle.CAL_ID, angle.CAL_ID_V4, 0xF272, 0x1598])
+  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13 if angle.BUILD_ID == 0x14 else 0x14, 0x15, 0xFF])
+  @pytest.mark.parametrize("cal_id", [angle.V5_1[1], angle.V6[1], angle.CAL_ID_V4, 0xF272, 0x1598])
   def test_other_builds_refuse_drive(self, build, cal_id):
     # any other build, with any calibration: refused for good, named older or newer than this side (the alert says which
     # to update), no firmware and no delay
@@ -1319,7 +1318,7 @@ class TestFirmwareDelay:
     _feed(fb, [(angle.FB_SLOW_ADDR, slow(3)), (angle.FB_FAST_ADDR, fast(3, Reason.CAL_INVALID))])
     assert fb.permanent_fault and fb.steer_actuator_delay is None
     fb = AngleFeedback()
-    _feed(fb, [(angle.FB_SLOW_ADDR, slow(0, build=0x14)), (angle.FB_FAST_ADDR, fast(0))])
+    _feed(fb, [(angle.FB_SLOW_ADDR, slow(0, build=angle.BUILD_ID + 1)), (angle.FB_FAST_ADDR, fast(0))])
     assert fb.steer_actuator_delay is None and fb.firmware is None
 
   def test_logged_once_per_firmware(self, monkeypatch):
@@ -1331,7 +1330,8 @@ class TestFirmwareDelay:
       _feed(fb, [(angle.FB_SLOW_ADDR, slow(c)), (angle.FB_FAST_ADDR, fast(c))])
     ev = [x for x in logs if isinstance(x, dict) and x.get("event") == "mazdaAngleEpsFirmware"]
     # one IDENT page after another with the same pair: logged once
-    assert [(x["build"], x["cal_id"], x["cal"], x["loop_delay"]) for x in ev] == [(0x13, 0xFA90, "cal_target_r9c", 0.25)]
+    assert [(x["build"], x["cal_id"], x["cal"], x["loop_delay"]) for x in ev] == [
+      (angle.BUILD_ID, angle.CAL_ID, angle.FIRMWARES[angle.BUILD_ID, angle.CAL_ID], 0.25)]
     assert ev[0]["steer_actuator_delay"] == pytest.approx(0.40) and ev[0]["plan_lead"] is True
     assert all(x["car_params_delay"] == angle.STEER_ACTUATOR_DELAY for x in ev)
 
