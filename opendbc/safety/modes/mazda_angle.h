@@ -54,17 +54,10 @@
 
 // The EPS firmware DRIVE is allowed with, as the (BUILD, CAL_ID) pair from the IDENT page (car/mazda/angle.py BUILD_ID /
 // CAL_ID, checked by test). CAL_ID is the calibration block's CRC, so the pair pins the code and the tune; any other build
-// or block is refused. One pair: every car runs the current firmware (owner, 2026-12-11), 0x13 (revision 3.1) with
-// cal_target_r9c. 0x12 (revision 3.0) is not known: it dropped out on the road, which 3.1 fixes. 0x10, 0x11 and 0x12
-// share the block 0x13B7, so the build is what refuses 2.8 and 3.0; 0x11 is known only through the bridge below.
-// Only the host simulator selects the test-only V6 pair. The panda build stays on V5.1.
-#ifdef MAZDA_EPS_V6_SIM
+// or block is refused. On this simulator fork both the device and host use test-only V6 for layout 5.
+// The V4 bridge remains restricted to layout 4.
 #define MAZDA_ANGLE_BUILD   0x14U
 #define MAZDA_ANGLE_CAL_ID  0x205EU  // cal_target_r9b with angle table, calibration v13
-#else
-#define MAZDA_ANGLE_BUILD   0x13U
-#define MAZDA_ANGLE_CAL_ID  0xFA90U  // cal_target_r9c, calibration v12
-#endif
 #define MAZDA_ANGLE_BUILD_V4 0x11U  // bridge: v4 on layout 4; remove once every car runs the current firmware
 #define MAZDA_ANGLE_CAL_ID_V4 0x13B7U  // cal_target_r9b, the block v4 carries
 

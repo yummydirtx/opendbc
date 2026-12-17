@@ -32,7 +32,6 @@ the driver override), so this side sends the plan under the panda row's limits a
 
 Every angle on the wire has the sign of 0x082 STEER_ANGLE (openpilot steeringAngleDeg).
 """
-import os
 from enum import IntEnum
 
 import numpy as np
@@ -72,15 +71,14 @@ FB_SLOW_ADDR = 0x6B3
 # clears on a STANDBY, from the second the fault holds until power-off), and it owns the driver override (the hand-over
 # latch, REASON 7 / LAW_LATCHED, from stock's exit counter). A run starts only with |THETA - 0x082| within its latch
 # tolerance: otherwise REASON 6 ANGLE_INVALID, not latched, tried again every tick (ENGAGE_ACCEPT_S).
-# The V6 image is test-only. Match the host safety simulator, leaving the on-device pair unchanged.
+# Dedicated simulator build. Host and device both use the same test-only V6 pair as Panda.
 V5_1 = (0x13, 0xFA90)      # cal_target_r9c, calibration v12
 V6 = (0x14, 0x205E)       # cal_target_r9b with the angle table, calibration v13
-CURRENT_FIRMWARE = V6 if os.getenv("SIMULATION") == "1" else V5_1
+CURRENT_FIRMWARE = V6
 BUILD_ID, CAL_ID = CURRENT_FIRMWARE
 BUILD_V4 = 0x11          # v4, revision 2.9: the bridge pair
 CAL_ID_V4 = 0x13B7       # cal_target_r9b, the block v4 carries
-FIRMWARES = {CURRENT_FIRMWARE: "cal_target_r9b" if CURRENT_FIRMWARE == V6 else "cal_target_r9c",
-             (BUILD_V4, CAL_ID_V4): "cal_target_r9b"}
+FIRMWARES = {CURRENT_FIRMWARE: "cal_target_r9b", (BUILD_V4, CAL_ID_V4): "cal_target_r9b"}
 LAYOUT_VERSION = 5        # telemetry layout, every 0x6B3 byte 0 [7:4] (5: byte 1 bit 3 AT_LIMIT)
 LAYOUT_BUILDS = {4: BUILD_V4, LAYOUT_VERSION: BUILD_ID}   # the layout each accepted build speaks (bridge: v4 on 4)
 LAYOUTS_NAMING_BUILD = (4, LAYOUT_VERSION)   # IDENT pages whose BUILD names an older or newer EPS for the alert

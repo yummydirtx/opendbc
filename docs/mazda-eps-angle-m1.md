@@ -1,5 +1,18 @@
 # Mazda EPS angle mode (protocol M1): the opendbc and panda side
 
+## V6 simulator fork
+
+This branch targets a Mazda simulator attached to a comma device through Panda and CAN.
+Use it only on an isolated bench. The device cannot distinguish the simulator from a vehicle.
+
+The Mazda receiver and Panda both require build `0x14` and calibration `0x205E` on layout 5
+(test-only V6, `cal_target_r9b`, calibration format 13). There is no environment switch.
+The layout 4 bridge still accepts V4 (`0x11`, `0x13B7`). V5 and V5.1 report an old build.
+The [matching ZoomPilot fork](https://github.com/yummydirtx/zoompilot/tree/develop)
+includes the on-device flasher. The sections below record earlier designs.
+
+## Upstream history
+
 Status, 2026-12-11: superseded in part. One firmware is accepted, BUILD 0x11 (v4, revision 2.9) with CAL_ID 0x13B7,
 on the standard angle path (`angle.AngleFeedback` / `angle.AngleSender`). The older builds (0x0A, 0x0C, 0x0D, 0x10)
 are refused with a permanent cause and their code is gone: `angle_legacy.py`, the reference check (`RefCheck`), the

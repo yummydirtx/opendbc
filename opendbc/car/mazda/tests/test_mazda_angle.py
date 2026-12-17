@@ -1078,8 +1078,7 @@ class TestRevision24:
   """Spec revision 2.4 on: reasons 12 CALL_GAP and 13 STATE_FAULT, and the one (BUILD, CAL_ID) pair DRIVE is allowed with."""
 
   def test_listed_pairs(self):
-    expected = (0x14, 0x205E, "cal_target_r9b") if os.getenv("SIMULATION") == "1" else (0x13, 0xFA90, "cal_target_r9c")
-    build, cal, name = expected
+    build, cal, name = 0x14, 0x205E, "cal_target_r9b"
     assert angle.FIRMWARES == {(build, cal): name, (0x11, 0x13B7): "cal_target_r9b"}
     assert angle.LAYOUT_BUILDS == {5: build, 4: 0x11}
     assert (angle.BUILD_ID, angle.CAL_ID) == (build, cal) and (angle.BUILD_V4, angle.CAL_ID_V4) == (0x11, 0x13B7)
@@ -1089,9 +1088,8 @@ class TestRevision24:
     import re
     with open(os.path.join(os.path.dirname(angle.__file__), "../../safety/modes/mazda_angle.h")) as f:
       src = f.read()
-    # Pair the definitions within each conditional branch. A dict by name would silently drop the first pair.
     pairs = re.findall(r"#define MAZDA_ANGLE_BUILD\s+0x([0-9A-F]{2})U\s+#define MAZDA_ANGLE_CAL_ID\s+0x([0-9A-F]{4})U", src)
-    assert [(int(b, 16), int(c, 16)) for b, c in pairs] == [angle.V6, angle.V5_1]
+    assert [(int(b, 16), int(c, 16)) for b, c in pairs] == [angle.V6]
     assert f"#define MAZDA_ANGLE_BUILD_V4 0x{angle.BUILD_V4:02X}U" in src
     assert f"#define MAZDA_ANGLE_CAL_ID_V4 0x{angle.CAL_ID_V4:04X}U" in src
 
@@ -1116,7 +1114,7 @@ class TestRevision24:
         _feed(fb, [(angle.FB_FAST_ADDR, fast(c))])
       assert fb.permanent_fault and not fb.ready and fb.firmware is None, (build, layout)
 
-  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13 if angle.BUILD_ID == 0x14 else 0x14, 0x15, 0xFF])
+  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x15, 0xFF])
   @pytest.mark.parametrize("cal_id", [angle.V5_1[1], angle.V6[1], angle.CAL_ID_V4, 0xF272, 0x1598])
   def test_other_builds_refuse_drive(self, build, cal_id):
     # any other build, with any calibration: refused for good, named older or newer than this side (the alert says which

@@ -43,8 +43,6 @@ def _build_libsafety(release: bool = False) -> str:
   cflags += ldflags
   if not release:
     cflags += ['-DALLOW_DEBUG']
-    if os.environ.get("SIMULATION") == "1":
-      cflags += ['-DMAZDA_EPS_V6_SIM']
 
   fd, safety_os = tempfile.mkstemp(suffix='.os', dir=libsafety_dir)
   os.close(fd)
