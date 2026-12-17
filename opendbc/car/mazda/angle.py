@@ -39,6 +39,8 @@ import numpy as np
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.carlog import carlog
 from opendbc.car.lateral import AngleSteeringLimitsVM, apply_steer_angle_limits_vm, get_max_angle_delta_vm, get_max_angle_vm
+from opendbc.car.mazda.eps_model import UNITS_TO_COUNTS
+from opendbc.car.mazda.values import CarControllerParams
 from opendbc.car.vehicle_model import VehicleModel
 
 # ---- 0x243, M1 frame (protocol_m1.md section 2) ----
@@ -71,10 +73,11 @@ FB_SLOW_ADDR = 0x6B3
 # clears on a STANDBY, from the second the fault holds until power-off), and it owns the driver override (the hand-over
 # latch, REASON 7 / LAW_LATCHED, from stock's exit counter). A run starts only with |THETA - 0x082| within its latch
 # tolerance: otherwise REASON 6 ANGLE_INVALID, not latched, tried again every tick (ENGAGE_ACCEPT_S).
-# Dedicated simulator build. Host and device both use the same test-only V6 pair as Panda.
+# Dedicated simulator build. Host and device both use the same test-only V6.1 pair as Panda.
 V5_1 = (0x13, 0xFA90)      # cal_target_r9c, calibration v12
 V6 = (0x14, 0x205E)       # cal_target_r9b with the angle table, calibration v13
-CURRENT_FIRMWARE = V6
+V6_1 = (0x15, 0xAB6A)    # cal_target_r9b, V6.1 angle table and slew
+CURRENT_FIRMWARE = V6_1
 BUILD_ID, CAL_ID = CURRENT_FIRMWARE
 BUILD_V4 = 0x11          # v4, revision 2.9: the bridge pair
 CAL_ID_V4 = 0x13B7       # cal_target_r9b, the block v4 carries
@@ -83,6 +86,23 @@ LAYOUT_VERSION = 5        # telemetry layout, every 0x6B3 byte 0 [7:4] (5: byte 
 LAYOUT_BUILDS = {4: BUILD_V4, LAYOUT_VERSION: BUILD_ID}   # the layout each accepted build speaks (bridge: v4 on 4)
 LAYOUTS_NAMING_BUILD = (4, LAYOUT_VERSION)   # IDENT pages whose BUILD names an older or newer EPS for the alert
 CTR_RESTART = 0           # both counters: the first frame of a run, never inside one
+
+
+# Output limits of the V6.1 angle loop, separate from the torque request map and Panda angle-rate limits.
+# SPEED is in half km/h. The EPS rounds down between knots even on the descending segments.
+V61_SPEED_RAW = (20, 40, 60, 80, 100, 120, 160, 200, 240)
+V61_LIMIT_D = (2241, 1724, 1552, 1379, 862, 862, 862, 862, 862)
+V61_RL_Q10 = 6620  # 1/1024 output unit per 4 ms EPS tick
+
+
+def v61_angle_limit(speed_raw: int) -> int:
+  if speed_raw <= V61_SPEED_RAW[0]:
+    return V61_LIMIT_D[0]
+  for i in range(1, len(V61_SPEED_RAW)):
+    lo, hi = V61_SPEED_RAW[i - 1], V61_SPEED_RAW[i]
+    if speed_raw < hi:
+      return V61_LIMIT_D[i - 1] + (V61_LIMIT_D[i] - V61_LIMIT_D[i - 1]) * (speed_raw - lo) // (hi - lo)
+  return V61_LIMIT_D[-1]
 
 
 class Page(IntEnum):
@@ -120,7 +140,7 @@ class Reason(IntEnum):
   # revision 2.4: a state word outside its invariant: slot 0, disarmed, both frames at once with the ordinary counter;
   # the block re-initialises on the next call (counter 0, reference re-latch)
   STATE_FAULT = 13
-  # revision 2.6.4: the EPS's own slew monitor refused a slot value (a step above the stock rate, or a broken monitor
+  # revision 2.6.4: the EPS's own slew monitor refused a slot value (a step above the calibrated rate, or a broken monitor
   # pair) and wrote 0. A latched fault like PROTOCOL / JUMP / STALE / ANGLE_MISMATCH: FAULT 1, disarmed, frames at once;
   # it clears on a good STANDBY (protocol_m1.md 2.6.4 P2). Nothing reason-specific here: FAULT ends DRIVE (EPS_FAULT)
   SLEW = 14
@@ -708,6 +728,15 @@ class AngleFeedback:
   @property
   def speed_ok(self) -> bool:
     return self.speed_known and not self.speed_invalid and not self.speed_mismatch
+
+  @property
+  def active_torque_limits(self) -> tuple[float, int] | None:
+    """Estimated ceiling on the carOutput torque scale and calibrated slew in Q10 per EPS tick.
+    Only active V6.1 steering uses the higher table. The EPS runs the actual limiter at 250 Hz."""
+    if self.firmware != V6_1 or not self.steerable or self.reason != Reason.STEERING or not self.fast["running"]:
+      return None
+    limit = v61_angle_limit(round(self.speed["speed_used_kph"] * 2))
+    return limit * UNITS_TO_COUNTS / CarControllerParams.STEER_MAX, V61_RL_Q10
 
   def offset_check(self, sas_deg: float) -> None:
     """THETA - 0x082 over the first OFFSET_N still frames after the reference latch, logged once per ignition

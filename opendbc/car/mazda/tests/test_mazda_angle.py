@@ -1074,11 +1074,35 @@ class TestCause22:
 OLD_CAL_IDS = (0xF272, 0x7D80, 0xDAA2, 0x1598, 0x6073, 0x7228, 0xEF73, 0x4DA6, 0xA07B, 0x5F86)
 
 
+class TestV61Limits:
+  def test_matches_spec(self):
+    spec = _spec_consts()
+    assert spec.BUILD_ID == angle.BUILD_ID and spec.CAL_VERSION == 13
+    assert angle.V61_RL_Q10 == spec.RL_Q10_MAX
+    assert angle.V61_LIMIT_D[0] == spec.V6_OUT_CLAMP
+    for raw in range(1024):
+      assert angle.v61_angle_limit(raw) == spec.angle_limit(raw)
+
+  @pytest.mark.parametrize("raw,expected", [(0, 2241), (20, 2241), (21, 2215), (30, 1982), (40, 1724), (80, 1379), (240, 862), (600, 862)])
+  def test_active_only(self, raw, expected):
+    fb = _ready_fb()
+    assert fb.active_torque_limits is None
+    speed = raw / 2.
+    _feed(fb, [(angle.FB_SLOW_ADDR, slow(3, Page.SPEED, payload=speed_payload(speed))),
+               (angle.FB_FAST_ADDR, fast(3, Reason.STEERING, running=True))], speed=speed)
+    assert fb.active_torque_limits == pytest.approx((expected * (0x1718 * 4 / 32768) / 1200, 6620))
+    fb.firmware = (angle.BUILD_V4, angle.CAL_ID_V4)
+    assert fb.active_torque_limits is None
+    fb.firmware = angle.V6_1
+    _feed(fb, [], dt=1.)
+    assert fb.active_torque_limits is None
+
+
 class TestRevision24:
   """Spec revision 2.4 on: reasons 12 CALL_GAP and 13 STATE_FAULT, and the one (BUILD, CAL_ID) pair DRIVE is allowed with."""
 
   def test_listed_pairs(self):
-    build, cal, name = 0x14, 0x205E, "cal_target_r9b"
+    build, cal, name = 0x15, 0xAB6A, "cal_target_r9b"
     assert angle.FIRMWARES == {(build, cal): name, (0x11, 0x13B7): "cal_target_r9b"}
     assert angle.LAYOUT_BUILDS == {5: build, 4: 0x11}
     assert (angle.BUILD_ID, angle.CAL_ID) == (build, cal) and (angle.BUILD_V4, angle.CAL_ID_V4) == (0x11, 0x13B7)
@@ -1089,7 +1113,7 @@ class TestRevision24:
     with open(os.path.join(os.path.dirname(angle.__file__), "../../safety/modes/mazda_angle.h")) as f:
       src = f.read()
     pairs = re.findall(r"#define MAZDA_ANGLE_BUILD\s+0x([0-9A-F]{2})U\s+#define MAZDA_ANGLE_CAL_ID\s+0x([0-9A-F]{4})U", src)
-    assert [(int(b, 16), int(c, 16)) for b, c in pairs] == [angle.V6]
+    assert [(int(b, 16), int(c, 16)) for b, c in pairs] == [angle.V6_1]
     assert f"#define MAZDA_ANGLE_BUILD_V4 0x{angle.BUILD_V4:02X}U" in src
     assert f"#define MAZDA_ANGLE_CAL_ID_V4 0x{angle.CAL_ID_V4:04X}U" in src
 
@@ -1114,8 +1138,8 @@ class TestRevision24:
         _feed(fb, [(angle.FB_FAST_ADDR, fast(c))])
       assert fb.permanent_fault and not fb.ready and fb.firmware is None, (build, layout)
 
-  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x15, 0xFF])
-  @pytest.mark.parametrize("cal_id", [angle.V5_1[1], angle.V6[1], angle.CAL_ID_V4, 0xF272, 0x1598])
+  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x16, 0xFF])
+  @pytest.mark.parametrize("cal_id", [angle.V5_1[1], angle.V6[1], angle.V6_1[1], angle.CAL_ID_V4, 0xF272, 0x1598])
   def test_other_builds_refuse_drive(self, build, cal_id):
     # any other build, with any calibration: refused for good, named older or newer than this side (the alert says which
     # to update), no firmware and no delay
