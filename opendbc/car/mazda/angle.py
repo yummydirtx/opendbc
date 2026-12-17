@@ -76,7 +76,8 @@ FB_SLOW_ADDR = 0x6B3
 # Dedicated simulator build. Host and device both use the same test-only V6.1 pair as Panda.
 V5_1 = (0x13, 0xFA90)      # cal_target_r9c, calibration v12
 V6 = (0x14, 0x205E)       # cal_target_r9b with the angle table, calibration v13
-V6_1 = (0x15, 0xAB6A)    # cal_target_r9b, V6.1 angle table and slew
+V6_1_OLD = (0x15, 0xAB6A)  # faulting V6.1, update source only
+V6_1 = (0x16, 0xAB6A)      # V6.1 monitor fix, same calibration
 CURRENT_FIRMWARE = V6_1
 BUILD_ID, CAL_ID = CURRENT_FIRMWARE
 BUILD_V4 = 0x11          # v4, revision 2.9: the bridge pair

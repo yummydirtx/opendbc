@@ -1102,7 +1102,7 @@ class TestRevision24:
   """Spec revision 2.4 on: reasons 12 CALL_GAP and 13 STATE_FAULT, and the one (BUILD, CAL_ID) pair DRIVE is allowed with."""
 
   def test_listed_pairs(self):
-    build, cal, name = 0x15, 0xAB6A, "cal_target_r9b"
+    build, cal, name = 0x16, 0xAB6A, "cal_target_r9b"
     assert angle.FIRMWARES == {(build, cal): name, (0x11, 0x13B7): "cal_target_r9b"}
     assert angle.LAYOUT_BUILDS == {5: build, 4: 0x11}
     assert (angle.BUILD_ID, angle.CAL_ID) == (build, cal) and (angle.BUILD_V4, angle.CAL_ID_V4) == (0x11, 0x13B7)
@@ -1138,7 +1138,7 @@ class TestRevision24:
         _feed(fb, [(angle.FB_FAST_ADDR, fast(c))])
       assert fb.permanent_fault and not fb.ready and fb.firmware is None, (build, layout)
 
-  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x16, 0xFF])
+  @pytest.mark.parametrize("build", [0x06, 0x0A, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x17, 0xFF])
   @pytest.mark.parametrize("cal_id", [angle.V5_1[1], angle.V6[1], angle.V6_1[1], angle.CAL_ID_V4, 0xF272, 0x1598])
   def test_other_builds_refuse_drive(self, build, cal_id):
     # any other build, with any calibration: refused for good, named older or newer than this side (the alert says which

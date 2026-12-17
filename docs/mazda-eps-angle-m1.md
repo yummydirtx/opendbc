@@ -5,9 +5,11 @@
 This branch targets a Mazda simulator attached to a comma device through Panda and CAN.
 Use it only on an isolated bench. The device cannot distinguish the simulator from a vehicle.
 
-The Mazda receiver and Panda both require build `0x15` and calibration `0xAB6A` on layout 5
+The Mazda receiver and Panda both require build `0x16` and calibration `0xAB6A` on layout 5
 (test-only V6.1, `cal_target_r9b`, calibration format 13). There is no environment switch.
-The layout 4 bridge still accepts V4 (`0x11`, `0x13B7`). V5, V5.1 and V6 report an old build.
+The layout 4 bridge still accepts V4 (`0x11`, `0x13B7`). V5, V5.1, V6 and the original
+V6.1 (`0x15`) report an old build. Both V6.1 builds use the same calibration. Only
+`0x16` uses the active angle ceiling in both the output stage and the LKAS monitor.
 
 During active angle steering, `AngleFeedback.active_torque_limits` reports the V6.1 table
 ceiling on the carOutput torque scale and the calibrated slew of 6620 Q10 per 4 ms tick.
