@@ -1,18 +1,20 @@
 # Mazda EPS angle mode (protocol M1): the opendbc and panda side
 
-## V6.2 simulator fork
+## V6.4 simulator fork
 
 This branch targets a Mazda simulator attached to a comma device through Panda and CAN.
 Use it only on an isolated bench. The device cannot distinguish the simulator from a vehicle.
 
-The Mazda receiver and Panda both require build `0x17` and calibration `0xA730` on layout 5
-(test-only V6.2, `cal_target_r9b`, calibration format 13). There is no environment switch.
-The layout 4 bridge still accepts V4 (`0x11`, `0x13B7`). V5, V5.1, V6 and both V6.1 builds
-report an old build. V6.2 retains the shared ceiling selector from the V6.1 monitor fix.
+The Mazda receiver and Panda both require build `0x19` and calibration `0x0DB3` on layout 5
+(test-only V6.4, `cal_target_r9b`, calibration format 13). There is no environment switch.
+The layout 4 bridge still accepts V4 (`0x11`, `0x13B7`). V5, V5.1, V6, both V6.1 builds and V6.2
+report an old build. V6.4 retains the shared ceiling selector from the V6.1 monitor fix.
 
-During active angle steering, `AngleFeedback.active_torque_limits` reports the V6.2 table
+During active angle steering, `AngleFeedback.active_torque_limits` reports the V6.4 table
 ceiling on the carOutput torque scale and the calibrated slew of 6620 Q10 per 4 ms tick.
-The ceiling drops from 2465 output units at 10 km/h to 1896 at 20 km/h and 948 at 50 km/h.
+The ceiling drops from 2832 output units through 20 km/h to 2654 at 30 km/h
+and 1517 at 40 km/h. It matches V6.2 at higher speeds. The 10-bit LKAS_EFFECTIVE field
+clips at −2048 and +2044 counts. The symmetric ceiling fits both directions before quantization.
 The receiver requires fresh, matching feedback. The EPS enforces both limits internally.
 The stock torque request map and Panda steering-angle limits are unchanged.
 

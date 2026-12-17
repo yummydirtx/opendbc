@@ -73,13 +73,14 @@ FB_SLOW_ADDR = 0x6B3
 # clears on a STANDBY, from the second the fault holds until power-off), and it owns the driver override (the hand-over
 # latch, REASON 7 / LAW_LATCHED, from stock's exit counter). A run starts only with |THETA - 0x082| within its latch
 # tolerance: otherwise REASON 6 ANGLE_INVALID, not latched, tried again every tick (ENGAGE_ACCEPT_S).
-# Dedicated simulator build. Host and device both use the same test-only V6.2 pair as Panda.
+# Dedicated simulator build. Host and device both use the same test-only V6.4 pair as Panda.
 V5_1 = (0x13, 0xFA90)      # cal_target_r9c, calibration v12
 V6 = (0x14, 0x205E)       # cal_target_r9b with the angle table, calibration v13
 V6_1_OLD = (0x15, 0xAB6A)  # faulting V6.1, update source only
 V6_1 = (0x16, 0xAB6A)      # V6.1 monitor fix, same calibration
 V6_2 = (0x17, 0xA730)      # V6.2, higher angle output limits
-CURRENT_FIRMWARE = V6_2
+V6_4 = (0x19, 0x0DB3)      # V6.4, low-speed angle output limits
+CURRENT_FIRMWARE = V6_4
 BUILD_ID, CAL_ID = CURRENT_FIRMWARE
 BUILD_V4 = 0x11          # v4, revision 2.9: the bridge pair
 CAL_ID_V4 = 0x13B7       # cal_target_r9b, the block v4 carries
@@ -90,21 +91,30 @@ LAYOUTS_NAMING_BUILD = (4, LAYOUT_VERSION)   # IDENT pages whose BUILD names an 
 CTR_RESTART = 0           # both counters: the first frame of a run, never inside one
 
 
-# Output limits of the V6.2 angle loop, separate from the torque request map and Panda angle-rate limits.
+# Output limits of the V6.4 angle loop, separate from the torque request map and Panda angle-rate limits.
 # SPEED is in half km/h. The EPS rounds down between knots even on the descending segments.
-V62_SPEED_RAW = (20, 40, 60, 80, 100, 120, 160, 200, 240)
+V6_SPEED_RAW = (20, 40, 60, 80, 100, 120, 160, 200, 240)
 V62_LIMIT_D = (2465, 1896, 1707, 1517, 948, 948, 948, 948, 948)
-V62_RL_Q10 = 6620  # 1/1024 output unit per 4 ms EPS tick
+V64_LIMIT_D = (2832, 2832, 2654, 1517, 948, 948, 948, 948, 948)
+V64_RL_Q10 = 6620  # 1/1024 output unit per 4 ms EPS tick
+
+
+def _angle_limit(speed_raw: int, limits: tuple[int, ...]) -> int:
+  if speed_raw <= V6_SPEED_RAW[0]:
+    return limits[0]
+  for i in range(1, len(V6_SPEED_RAW)):
+    lo, hi = V6_SPEED_RAW[i - 1], V6_SPEED_RAW[i]
+    if speed_raw < hi:
+      return limits[i - 1] + (limits[i] - limits[i - 1]) * (speed_raw - lo) // (hi - lo)
+  return limits[-1]
 
 
 def v62_angle_limit(speed_raw: int) -> int:
-  if speed_raw <= V62_SPEED_RAW[0]:
-    return V62_LIMIT_D[0]
-  for i in range(1, len(V62_SPEED_RAW)):
-    lo, hi = V62_SPEED_RAW[i - 1], V62_SPEED_RAW[i]
-    if speed_raw < hi:
-      return V62_LIMIT_D[i - 1] + (V62_LIMIT_D[i] - V62_LIMIT_D[i - 1]) * (speed_raw - lo) // (hi - lo)
-  return V62_LIMIT_D[-1]
+  return _angle_limit(speed_raw, V62_LIMIT_D)
+
+
+def v64_angle_limit(speed_raw: int) -> int:
+  return _angle_limit(speed_raw, V64_LIMIT_D)
 
 
 class Page(IntEnum):
@@ -734,11 +744,11 @@ class AngleFeedback:
   @property
   def active_torque_limits(self) -> tuple[float, int] | None:
     """Estimated ceiling on the carOutput torque scale and calibrated slew in Q10 per EPS tick.
-    Only active V6.2 steering uses the higher table. The EPS runs the actual limiter at 250 Hz."""
-    if self.firmware != V6_2 or not self.steerable or self.reason != Reason.STEERING or not self.fast["running"]:
+    Only active V6.4 steering uses the higher table. The EPS runs the actual limiter at 250 Hz."""
+    if self.firmware != V6_4 or not self.steerable or self.reason != Reason.STEERING or not self.fast["running"]:
       return None
-    limit = v62_angle_limit(round(self.speed["speed_used_kph"] * 2))
-    return limit * UNITS_TO_COUNTS / CarControllerParams.STEER_MAX, V62_RL_Q10
+    limit = v64_angle_limit(round(self.speed["speed_used_kph"] * 2))
+    return limit * UNITS_TO_COUNTS / CarControllerParams.STEER_MAX, V64_RL_Q10
 
   def offset_check(self, sas_deg: float) -> None:
     """THETA - 0x082 over the first OFFSET_N still frames after the reference latch, logged once per ignition
